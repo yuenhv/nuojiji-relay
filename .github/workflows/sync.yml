@@ -1,0 +1,49 @@
+# 自动同步 nuojiji-relay 上游最新代码到你的仓库
+# 放置位置（仓库根目录）：.github/workflows/sync.yml
+# 说明：老版本(1.0.0)与上游代码差异太大，merge 必然冲突，
+#       因此改用「上游代码强制覆盖」，同时保留本工作流文件自身，
+#       避免像之前那样把 sync.yml 删掉导致以后无法自动运行。
+name: Auto sync upstream
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'   # 每 6 小时自动检查一次上游更新
+  workflow_dispatch:         # 也可以在 Actions 页面手动运行
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout 你的仓库
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: 强制同步上游（保留本工作流）
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/wcl20071005/nuojiji-relay.git
+          git fetch upstream main
+
+          # 记住当前提交，稍后用它把 sync.yml 恢复回来
+          ORIG=$(git rev-parse HEAD)
+
+          # 用上游代码强制覆盖（上游没有的文件会被删，包括 sync.yml）
+          git reset --hard upstream/main
+
+          # 从原提交把本工作流文件恢复回来
+          git checkout "$ORIG" -- .github/workflows/sync.yml
+
+          # 提交并推送（历史被改写，需要 force）
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Already up to date"
+          else
+            git commit -m "Sync upstream $(date +%F)"
+          fi
+          git push --force origin main
